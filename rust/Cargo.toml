@@ -89,7 +89,9 @@ quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "b512ab59
 agent-ix-semantic-schema = { version = "=0.3.1", git = "https://github.com/agent-ix/filament-core-data", rev = "86ff52b54f8985ecf24fe83012d6933ce80ed3dd" }
 ix-trace-rs = { git = "https://github.com/agent-ix/ix-trace-rs", tag = "v0.1.3" }
 # SWM-2134: M70 reads exact M72 decisions under the M71 owner's authenticated read fence.
-ix-flow = { version = "=0.4.1", git = "https://github.com/agent-ix/ix-flow", rev = "cff8f31e4fb48e41e73e7c9eceed557c2cf67366" }
+ix-flow = { version = "=0.4.1", git = "https://github.com/agent-ix/ix-flow", rev = "471fc7557099194d462038fb51a270e60108d616" }
+# SWM-2130: pin the Runtime source-permission owner selected for paired verification.
+ix-runtime = { version = "=0.1.0", git = "https://github.com/agent-ix/ix-runtime", rev = "b18c54458bf1908cb2d2b14e348ceec38e3139ca", default-features = false }
 ix-factory-contracts = { git = "https://github.com/agent-ix/ix-board", rev = "0c730a8aeaece713a3b6b1b2a9364aeeba86f61c", version = "=0.1.0" }
 # The schemas of a monitoring session, from the module that owns them (FR-280).
 agent-ix-monitoring-contracts = { version = "=0.4.1", git = "https://github.com/agent-ix/spec-objects-security", rev = "47e777f4e6f19c1a0dd9fead0f0ad84c5ca5db83" }
@@ -192,7 +194,7 @@ globset = "=0.4.20"
 # The walk that Quire loads a snapshot with, to find what it passes over
 # (FR-268-AC-13). Already in the graph through quire-rs, at this version.
 ignore = "=0.4.33"
-rustix = { version = "=1.1.6", features = ["process"] }
+rustix = { version = "=1.1.7", features = ["process"] }
 # Property testing for the covering-array invariants (quoin#382 acceptance).
 # The workspace had no property-testing dependency before this; quoin#446
 # restated a fast-check property as a bounded exhaustive loop and said so,

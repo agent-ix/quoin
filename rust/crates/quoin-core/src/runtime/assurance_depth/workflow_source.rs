@@ -15,10 +15,49 @@ use ix_factory_contracts::{
 };
 use ix_flow::{
     runner::Runner,
-    workflow::{AssuranceEvent, Command, Consumer, Proof as FlowProof},
+    workflow::{
+        AssuranceEvent, AssuranceReadCut, Command, Consumer, Fence, M70AssuranceEnrollment,
+        M71OriginalReceipt, Proof as FlowProof, Reply, Request,
+    },
 };
 use ix_trace_rs::implements;
 use std::time::Instant;
+
+/// In-process request tying Flow's exact M72 gate proof to the M70 input
+/// identity that selected it. Flow treats this value as opaque; M70 validates
+/// the identity and workflow bindings inside the held Flow read callback.
+struct WorkflowReadQuery {
+    locator: Locator,
+    peer: Peer,
+}
+
+struct WorkflowEnrollment<'a> {
+    sources: &'a dyn Sources,
+    locator: &'a Locator,
+    original: &'a Cut,
+}
+
+impl M70AssuranceEnrollment<WorkflowReadQuery> for WorkflowEnrollment<'_> {
+    fn acquire_current_enrollment<'a>(
+        &'a self,
+        request: &Request,
+        admission: &M71OriginalReceipt,
+        gate: &FlowProof,
+        query: &WorkflowReadQuery,
+    ) -> Option<Box<dyn Fence + 'a>> {
+        if query.locator.original != self.locator.original {
+            return None;
+        }
+        self.sources.workflow_assurance_enrollment(
+            self.locator,
+            self.original,
+            &query.peer,
+            request,
+            admission,
+            gate,
+        )
+    }
+}
 
 /// Adds the real ix-flow M71 owner read to an existing authenticated M70 source.
 ///
@@ -102,7 +141,7 @@ impl Sources for WorkflowSources<'_> {
         let Peer::WorkflowBound(
             plan,
             scope,
-            method,
+            _method,
             _,
             expected_gate,
             receipt,
@@ -113,6 +152,7 @@ impl Sources for WorkflowSources<'_> {
             return Err(super::failure("M70/workflow-source-record"));
         };
         if canonical_json(&expected)?.as_bytes() != original.bytes.as_slice()
+            || query.original != original.original
             || plan != &original.plan
             || scope.as_ref() != &original.scope
             || expected_invocation.is_empty()
@@ -129,28 +169,28 @@ impl Sources for WorkflowSources<'_> {
         let flow = self
             .flow
             .ok_or_else(|| super::failure("M70/Flow-owner-unavailable"))?;
-        let enrollment = self
-            .inner
-            .workflow_enrollment(plan, scope, method)
-            .ok_or_else(|| super::failure("M70/workflow-enrollment-unavailable"))?;
-        if enrollment.plan != *plan
-            || enrollment.scope.as_ref() != scope.as_ref()
-            || enrollment.method != *method
-            || enrollment.invocation != *expected_invocation
-            || enrollment.definition_id.is_empty()
-            || enrollment.definition_hash != *expected_definition_hash
-        {
-            return Err(super::failure("M70/workflow-enrollment-mismatch"));
-        }
-
         let flow_original = FlowProof {
             authority: event.issuer.clone(),
             reference: event.event_id.clone(),
         };
+        let read_query = WorkflowReadQuery {
+            locator: query.clone(),
+            peer: expected,
+        };
+        let enrollment = WorkflowEnrollment {
+            sources: self.inner,
+            locator: query,
+            original,
+        };
         let result = flow.with_assurance_readback(
             &flow_original,
-            &expected,
-            |flow_cut, reply, expected, assurance_event: &AssuranceEvent| {
+            &read_query,
+            &enrollment,
+            |flow_cut: &AssuranceReadCut,
+             reply: &Reply,
+             query,
+             assurance_event: &AssuranceEvent| {
+                let expected = &query.peer;
                 let Peer::WorkflowBound(
                     plan,
                     scope,
@@ -207,7 +247,7 @@ impl Sources for WorkflowSources<'_> {
                     || admission.issuer != "ix-flow"
                     || admission.subject_id != reply_run
                     || admission.correlation_id != *expected_invocation
-                    || admission.definition_id != enrollment.definition_id
+                    || admission.definition_id.is_empty()
                     || admission.definition_hash != *expected_definition_hash
                     || admission.subject_revision > revision
                     || admission.effect_intent_kind != "effect_intent"
@@ -230,7 +270,7 @@ impl Sources for WorkflowSources<'_> {
                     receipt.clone(),
                     expected_invocation.clone(),
                     expected_definition_hash.clone(),
-                    enrollment.definition_id.clone(),
+                    admission.definition_id.clone(),
                     Box::new(WorkflowAdmission {
                         id: admission.id.clone(),
                         kind: admission.kind.clone(),

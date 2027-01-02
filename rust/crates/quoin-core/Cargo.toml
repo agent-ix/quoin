@@ -131,6 +131,8 @@ rustix = { workspace = true }
 signal-hook = { workspace = true }
 
 [dev-dependencies]
+# SWM-2130: keep the exact Runtime source owner available to paired verification.
+ix-runtime = { workspace = true }
 quoin-jsonschema = { workspace = true }
 quoin-test-support = { path = "../quoin-test-support" }
 quire-fixtures = { workspace = true }
