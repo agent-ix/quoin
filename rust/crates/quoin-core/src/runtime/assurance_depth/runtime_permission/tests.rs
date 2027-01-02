@@ -273,7 +273,7 @@ fn source_owner(
 #[test]
 #[ignore = "requires IX_RUNTIME_TEST_POSTGRES_URL naming a disposable PostgreSQL database"]
 #[trace("FR-312-AC-6")]
-fn m70_writer_refuses_unconfirmed_runtime_original() {
+fn m70_writer_submits_with_confirmed_runtime_original() {
     let postgres = PostgresEndpoint::from_environment();
     let (authority, actor) = runtime_actor(&postgres);
     let mut cut = crate::runtime::assurance_depth::tests::candidate();
@@ -338,25 +338,49 @@ fn m70_writer_refuses_unconfirmed_runtime_original() {
         .map(|response| response.payload)
     };
 
-    let before = lab.state_json();
-    let submit_error = dispatch("assurance_depth.submit")
-        .expect_err("dispatch must refuse while Runtime cannot confirm the original");
-    assert_eq!(submit_error.message.as_ref(), "M31/original-unconfirmed");
-    let pending = lab.state_json();
-    assert_eq!(pending["intents"].as_array().unwrap().len(), 1);
-    assert_eq!(pending["history"], before["history"]);
-    assert_eq!(pending["plans"], before["plans"]);
-    assert_eq!(pending["history"].as_array().unwrap().len(), 3);
-    let request: ix_factory_contracts::permission::PendSourcePermissionDomain =
-        serde_json::from_value(pending["intents"][0]["request"].clone()).unwrap();
-    let read_error = caller
+    let submitted =
+        dispatch("assurance_depth.submit").expect("pend, confirm the Runtime original and submit");
+    assert_eq!(
+        submitted["result"]["transition"]["row"], "M70-T20-Review-Agreed",
+        "{submitted}"
+    );
+    let disposition: OriginalGroupPermissionDisposition =
+        serde_json::from_value(submitted["permission"].clone())
+            .expect("the submit retains the Runtime disposition");
+    let request: PendSourcePermissionDomain = codec::decode(&disposition.request_bytes)
+        .expect("the disposition retains the pended request");
+    assert_eq!(request.domain, domain);
+    assert_eq!(request.reason, "retirement-captured");
+    let custody = caller
         .read_original_group(
-            &ix_factory_contracts::permission::ReadOriginalGroupPermissionDisposition {
-                operation: request.operation.clone(),
-                domain: request.domain.clone(),
+            &ReadOriginalGroupPermissionDisposition {
+                operation: request.operation,
+                domain: request.domain,
             },
             Instant::now() + Duration::from_secs(5),
         )
-        .expect_err("Runtime readback must remain unavailable without the confirmed original");
-    assert_eq!(read_error.code, ErrorCode::Unavailable);
+        .expect("Runtime holds the original the writer submitted against");
+    assert_eq!(custody, disposition);
+
+    let replayed = dispatch("assurance_depth.submit").expect("replay the same original");
+    assert_eq!(replayed, submitted);
+
+    // A new original against the plan version the first submit consumed.
+    crate::ops::assurance_depth::tests::local(&mut cut, "E196", 27, PlanActor::ReviewReader);
+    cut.original.issuer = BOARD.into();
+    lab.replace(cut.clone());
+    let stale = crate::runtime::production::dispatch_with_owner_callbacks(
+        "assurance_depth.submit",
+        &serde_json::to_value(crate::runtime::assurance_depth::tests::locator(&cut, 3))
+            .expect("serialize stale M70 service locator"),
+        &crate::runtime::RuntimeSettings::default(),
+        &flow_home.path().join("m02-enrollment.json"),
+        None,
+        Some(&flow),
+        Some(domain.clone()),
+        &enrollment,
+    )
+    .expect("a stale plan version is a typed rejection")
+    .payload;
+    assert_eq!(stale["source"], "M70-T23/current-plan", "{stale}");
 }

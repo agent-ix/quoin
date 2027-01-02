@@ -3474,7 +3474,7 @@ dependencies = [
 [[package]]
 name = "ix-runtime"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/ix-runtime?rev=7726fb46be84c016c6ae1e3e94b92513143723a9#7726fb46be84c016c6ae1e3e94b92513143723a9"
+source = "git+https://github.com/agent-ix/ix-runtime?rev=75a367c108d4b9d800ee09a41ff98f3fe3da1deb#75a367c108d4b9d800ee09a41ff98f3fe3da1deb"
 dependencies = [
  "bytes",
  "chrono",
@@ -4578,13 +4578,13 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plist"
-version = "1.11.1"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee9ed0a8a14bf6932f200f29e14f7cd3e63d6a446d21af7429a9058c8d52376c"
+checksum = "24b7d8d5181a0c291c2d97c98490da4bc3bd8968c4826523d80f6f5b04e60a0e"
 dependencies = [
  "base64 0.23.1",
  "indexmap",
- "quick-xml 0.43.0",
+ "quick-xml",
  "serde",
  "time",
 ]
@@ -4865,15 +4865,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quick-xml"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
-dependencies = [
- "memchr",
-]
-
-[[package]]
 name = "quinn"
 version = "0.11.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5079,7 +5070,7 @@ dependencies = [
  "prost",
  "prost-types",
  "protox-parse",
- "quick-xml 0.42.0",
+ "quick-xml",
  "quire-fixtures",
  "quire-rs",
  "quoin-assurance",
@@ -5258,7 +5249,7 @@ dependencies = [
  "engineering-assurance",
  "filament-analyze",
  "ix-trace-rs 0.1.3",
- "quick-xml 0.42.0",
+ "quick-xml",
  "quoin-evidence-types",
  "quoin-finding-types",
  "quoin-jsonschema",
