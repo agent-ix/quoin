@@ -37,12 +37,14 @@ pub use crate::ops::assurance_depth::{
         Settlement, Subject, Watch, WorkflowEnrollment,
     },
 };
+mod enrolled_source;
 mod joins;
 #[cfg(unix)]
 mod permission;
 mod store;
 mod workflow_source;
 
+pub use enrolled_source::EnrolledPermissionSources;
 pub use workflow_source::WorkflowSources;
 
 /// One guarded source selection for a Runtime invalidation.

@@ -32,6 +32,38 @@ use std::sync::{Arc, Mutex};
 
 mod prior;
 
+#[test]
+#[trace("FR-312-AC-6")]
+fn tc_m70_runtime_enrollment_rejects_a_different_full_domain() {
+    let cut = candidate();
+    let lab = Lab::new(&cut);
+    lab.enrolled.set(true);
+    let domain = lab.domain(&cut.scope.subject, None).unwrap();
+    let source = EnrolledPermissionSources::new(&lab, domain.clone());
+    assert_eq!(
+        source.domain(&cut.scope.subject, None),
+        Some(domain.clone())
+    );
+
+    let mut wrong = domain.clone();
+    wrong.participant_epoch = "2".into();
+    assert_eq!(
+        source.domain(&cut.scope.subject, None),
+        Some(domain.clone())
+    );
+    let read = ReadOriginalGroupPermissionDisposition {
+        operation: r("operation"),
+        domain: wrong,
+    };
+    assert_eq!(
+        source
+            .permission_custody(&read, Instant::now() + Duration::from_secs(1))
+            .unwrap_err()
+            .code,
+        ErrorCode::MismatchedPins
+    );
+}
+
 #[derive(Default)]
 struct Runtime {
     selectors: Vec<u8>,
