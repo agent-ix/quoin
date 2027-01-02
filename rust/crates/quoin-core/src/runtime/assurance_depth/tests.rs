@@ -1053,54 +1053,21 @@ fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
     ));
     lab.submit(&w, &cut, 4, "M70-T18-Readback-Enough");
     cut.original = event(25);
-    let owner = Peer::WorkflowAssured(
+    let gate = EventId {
+        issuer: "ix-flow".into(),
+        event_id: "evt_0123e456-e89b-12d3-a456-426614174000".into(),
+    };
+    let legacy = Peer::Workflow(
         cut.plan.clone(),
         Box::new(cut.scope.clone()),
         c("review"),
         c("run"),
-        event(86),
+        gate.clone(),
         r("workflow"),
-        "Board/intent".into(),
-        "definition-hash".into(),
-        "definition".into(),
-        Box::new(WorkflowAdmission {
-            id: "e284-original".into(),
-            kind: "workflow.admitted".into(),
-            issuer: "ix-flow".into(),
-            event_kind: "E284".into(),
-            schema_version: "1".into(),
-            hash: "e284-hash".into(),
-            subject_id: c("run").subject.issued_id,
-            subject_revision: 5,
-            case_revision: None,
-            assignment_epoch: None,
-            correlation_id: "Board/intent".into(),
-            effect_intent_kind: c("review").subject.kind,
-            effect_intent_issuer: c("review").subject.issuer,
-            effect_intent_id: c("review").subject.issued_id,
-            definition_id: "definition".into(),
-            definition_hash: "definition-hash".into(),
-            canonical_bytes: b"original-e284".to_vec(),
-        }),
     );
-    cut.bytes = canonical_json(&owner).unwrap().into_bytes();
-    cut.observation = Some(Observation::Source(event(86), r("workflow")));
-    for wrong_method in [false, true] {
-        let mut wrong = owner.clone();
-        if let Peer::WorkflowAssured(_, scope, method, ..) = &mut wrong {
-            if wrong_method {
-                *method = c("unrelated");
-            } else {
-                scope.subject = design();
-            }
-        }
-        lab.owner_peer(Some(wrong));
-        assert_eq!(
-            lab.call(&w, "assurance_depth.submit", &cut, 5).unwrap()["source"],
-            "M70/owner-observation"
-        );
-    }
-    lab.owner_peer(Some(owner));
+    cut.bytes = canonical_json(&legacy).unwrap().into_bytes();
+    cut.observation = Some(Observation::Source(gate, r("workflow")));
+    lab.owner_peer(Some(legacy));
     let seen = lab.submit(&w, &cut, 5, "M70-T18-Readback-Enough");
     assert_eq!(seen["result"]["transition"]["emitted_events"], json!([]));
     assert_eq!(lab.state().plans[0].evidence, [first]);

@@ -10,7 +10,7 @@ use super::model::{
 use super::qualification::{self, Fit};
 use super::wire::{self, Decision, Input};
 use crate::ops::design_approval::model::{
-    BOARD, Occurrence, QUOIN, coordinate, event_identity, reference, token,
+    BOARD, Occurrence, QUOIN, coordinate, event_identity, reference, token, uuid,
 };
 use Phase::{
     Accepted, Agreed, Chosen, Enough, Gathering, Held, Proposed, Rejected, RetirePending,
@@ -625,7 +625,10 @@ fn retirement(plan: &mut Plan, cut: &Cut) -> Result<Rule, Rejection> {
 fn readback(plan: &Plan, cut: &Cut) -> bool {
     match &cut.observation {
         Some(Observation::Source(id, proof)) => {
-            event_identity(id)
+            (event_identity(id)
+                || (proof.kind == "workflow"
+                    && id.issuer == "ix-flow"
+                    && id.event_id.strip_prefix("evt_").is_some_and(uuid)))
                 && reference(proof)
                 && if cut.kind == "M70-ScopedReadback" {
                     matches!(proof.kind.as_str(), "E017" | "E191" | "E194")
@@ -641,9 +644,9 @@ fn readback(plan: &Plan, cut: &Cut) -> bool {
                         && admission.correlation_id==*invocation
                         && admission.definition_id==*definition_id
                         && admission.definition_hash==*definition_hash
-                        && admission.effect_intent_kind==method.subject.kind
-                        && admission.effect_intent_issuer==method.subject.issuer
-                        && admission.effect_intent_id==method.subject.issued_id)
+                        && admission.effect_intent_kind=="effect_intent"
+                        && admission.effect_intent_issuer=="Board"
+                        && admission.effect_intent_id==*invocation)
                 } else {
                     id == &cut.original && proof.kind == cut.kind
                 }

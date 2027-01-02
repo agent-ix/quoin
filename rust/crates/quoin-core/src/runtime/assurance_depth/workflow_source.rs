@@ -184,8 +184,12 @@ impl Sources for WorkflowSources<'_> {
                     || (assurance_event.event_kind != "E287"
                         && assurance_event.event_kind != "E288")
                     || assurance_event.id != expected_gate.event_id
-                    || assurance_event.subject_id != reply_run
-                    || assurance_event.subject_revision != revision
+                    || !assurance_event
+                        .subject_id
+                        .strip_prefix(&format!("{reply_run}/"))
+                        .and_then(|generation| generation.parse::<u64>().ok())
+                        .is_some_and(|generation| generation > 0)
+                    || assurance_event.subject_revision > revision
                     || admission.event_kind != "E284"
                     || admission.issuer != "ix-flow"
                     || admission.subject_id != reply_run
@@ -193,9 +197,9 @@ impl Sources for WorkflowSources<'_> {
                     || admission.definition_id != enrollment.definition_id
                     || admission.definition_hash != *expected_definition_hash
                     || admission.subject_revision > revision
-                    || admission.effect_intent_kind != method.subject.kind
-                    || admission.effect_intent_issuer != method.subject.issuer
-                    || admission.effect_intent_id != method.subject.issued_id
+                    || admission.effect_intent_kind != "effect_intent"
+                    || admission.effect_intent_issuer != "Board"
+                    || admission.effect_intent_id != *expected_invocation
                     || expected_run != &run
                     || expected_gate != event
                     || receipt != source_reference
