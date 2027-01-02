@@ -110,8 +110,7 @@ fn unix_now() -> u64 {
 fn runtime_actor(
     endpoint: &PostgresEndpoint,
 ) -> (Authority<PostgresStore>, ix_runtime::identity::Actor) {
-    let tenant_number = u64::from_be_bytes(Uuid::new_v4().as_bytes()[..8].try_into().unwrap());
-    let tenant = TenantId(NonZeroU64::new(tenant_number.max(1)).unwrap());
+    let tenant = TenantId(NonZeroU64::new(1).unwrap());
     let now = unix_now();
     let connection = Connection {
         id: ConnectionId(NonZeroU64::new(1).unwrap()),
@@ -295,10 +294,14 @@ fn m70_writer_consumes_runtime_original_and_recovers_lost_reply() {
         winner,
         crate::ops::assurance_depth::tests::c("reason"),
     ));
-    let mut domain = lab
-        .domain(&cut.scope.subject, None)
-        .expect("Runtime-enrolled M70 domain");
-    domain.membership_rule.subject.issued_id = "whole-source-subject".into();
+    let prior = crate::runtime::assurance_depth::PriorPlan {
+        key: cut.plan.clone(),
+        version: 3,
+    };
+    lab.prior(cut.plan.clone(), 3);
+    let domain = lab
+        .domain(&cut.scope.subject, Some(&prior))
+        .expect("Runtime-enrolled M70 prior-plan domain");
     let owner = source_owner(&domain);
     let lose_refresh = std::cell::Cell::new(true);
     let refresh = || {
