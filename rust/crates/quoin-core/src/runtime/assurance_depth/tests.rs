@@ -1021,7 +1021,7 @@ fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
     ));
     lab.submit(&w, &cut, 4, "M70-T18-Readback-Enough");
     cut.original = event(25);
-    let owner = Peer::WorkflowBound(
+    let owner = Peer::WorkflowAssured(
         cut.plan.clone(),
         Box::new(cut.scope.clone()),
         c("review"),
@@ -1030,12 +1030,32 @@ fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
         r("workflow"),
         "Board/intent".into(),
         "definition-hash".into(),
+        "definition".into(),
+        Box::new(WorkflowAdmission {
+            id: "e284-original".into(),
+            kind: "workflow.admitted".into(),
+            issuer: "ix-flow".into(),
+            event_kind: "E284".into(),
+            schema_version: "1".into(),
+            hash: "e284-hash".into(),
+            subject_id: c("run").subject.issued_id,
+            subject_revision: 5,
+            case_revision: None,
+            assignment_epoch: None,
+            correlation_id: "Board/intent".into(),
+            effect_intent_kind: c("review").subject.kind,
+            effect_intent_issuer: c("review").subject.issuer,
+            effect_intent_id: c("review").subject.issued_id,
+            definition_id: "definition".into(),
+            definition_hash: "definition-hash".into(),
+            canonical_bytes: b"original-e284".to_vec(),
+        }),
     );
     cut.bytes = canonical_json(&owner).unwrap().into_bytes();
     cut.observation = Some(Observation::Source(event(86), r("workflow")));
     for wrong_method in [false, true] {
         let mut wrong = owner.clone();
-        if let Peer::WorkflowBound(_, scope, method, ..) = &mut wrong {
+        if let Peer::WorkflowAssured(_, scope, method, ..) = &mut wrong {
             if wrong_method {
                 *method = c("unrelated");
             } else {

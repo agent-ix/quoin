@@ -34,7 +34,7 @@ pub use crate::ops::assurance_depth::{
         Actor, Basis, Bound, Coordinate, Current, Cut, Deadline, Duty, DutyResult, EffectResult,
         EventId, FrozenRequest, Grant, Issuance, Latest, Observation, Outcome, Peer, Policy,
         Principal, Proof, Reference, RequiredMethod, RetirementSource, Revision, Run, Scope,
-        Settlement, Subject, Watch, WorkflowEnrollment,
+        Settlement, Subject, Watch, WorkflowAdmission, WorkflowEnrollment,
     },
 };
 mod joins;

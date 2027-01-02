@@ -5,7 +5,7 @@
 
 use super::{
     Bound, CoreError, Cut, DutyResult, EffectResult, FrozenRequest, Issuance, Locator, Observation,
-    Peer, PriorPlan, Reference, SourcePermissionDomain, Sources, Subject,
+    Peer, PriorPlan, Reference, SourcePermissionDomain, Sources, Subject, WorkflowAdmission,
 };
 use crate::ops::assurance_depth::model::Coordinate;
 use crate::protocol::canonical_json;
@@ -15,7 +15,7 @@ use ix_factory_contracts::{
 };
 use ix_flow::{
     runner::Runner,
-    workflow::{Command, Consumer, Proof as FlowProof},
+    workflow::{AssuranceEvent, Command, Consumer, Proof as FlowProof},
 };
 use ix_trace_rs::implements;
 use std::time::Instant;
@@ -123,6 +123,7 @@ impl Sources for WorkflowSources<'_> {
             || enrollment.scope.as_ref() != scope.as_ref()
             || enrollment.method != *method
             || enrollment.invocation != *expected_invocation
+            || enrollment.definition_id.is_empty()
             || enrollment.definition_hash != *expected_definition_hash
         {
             return Err(super::failure("M70/workflow-enrollment-mismatch"));
@@ -135,7 +136,7 @@ impl Sources for WorkflowSources<'_> {
         let result = self.flow.with_assurance_readback(
             &flow_original,
             &expected,
-            |flow_cut, reply, decision, expected| {
+            |flow_cut, reply, expected, assurance_event: &AssuranceEvent| {
                 let Peer::WorkflowBound(
                     plan,
                     scope,
@@ -169,6 +170,7 @@ impl Sources for WorkflowSources<'_> {
                     },
                     revision: revision.to_string(),
                 };
+                let admission = &assurance_event.admission;
                 if flow_cut.original.command != Command::Read
                     || !matches!(&flow_cut.consumer, Consumer::Assurance)
                     || !flow_cut.read
@@ -179,8 +181,21 @@ impl Sources for WorkflowSources<'_> {
                     || flow_cut.definition_hash.is_empty()
                     || reply_run != run_id
                     || flow_cut.original.revision != revision
-                    || decision.authority != event.issuer
-                    || decision.reference != event.event_id
+                    || (assurance_event.event_kind != "E287"
+                        && assurance_event.event_kind != "E288")
+                    || assurance_event.id != expected_gate.event_id
+                    || assurance_event.subject_id != reply_run
+                    || assurance_event.subject_revision != revision
+                    || admission.event_kind != "E284"
+                    || admission.issuer != "ix-flow"
+                    || admission.subject_id != reply_run
+                    || admission.correlation_id != *expected_invocation
+                    || admission.definition_id != enrollment.definition_id
+                    || admission.definition_hash != *expected_definition_hash
+                    || admission.subject_revision > revision
+                    || admission.effect_intent_kind != method.subject.kind
+                    || admission.effect_intent_issuer != method.subject.issuer
+                    || admission.effect_intent_id != method.subject.issued_id
                     || expected_run != &run
                     || expected_gate != event
                     || receipt != source_reference
@@ -189,7 +204,7 @@ impl Sources for WorkflowSources<'_> {
                 {
                     return Err(super::failure("M70/workflow-source-binding"));
                 }
-                visit(Some(Peer::WorkflowBound(
+                visit(Some(Peer::WorkflowAssured(
                     plan.clone(),
                     scope.clone(),
                     method.clone(),
@@ -198,6 +213,26 @@ impl Sources for WorkflowSources<'_> {
                     receipt.clone(),
                     expected_invocation.clone(),
                     expected_definition_hash.clone(),
+                    enrollment.definition_id.clone(),
+                    Box::new(WorkflowAdmission {
+                        id: admission.id.clone(),
+                        kind: admission.kind.clone(),
+                        issuer: admission.issuer.clone(),
+                        event_kind: admission.event_kind.clone(),
+                        schema_version: admission.schema_version.clone(),
+                        hash: admission.hash.clone(),
+                        subject_id: admission.subject_id.clone(),
+                        subject_revision: admission.subject_revision,
+                        case_revision: admission.case_revision.clone(),
+                        assignment_epoch: admission.assignment_epoch,
+                        correlation_id: admission.correlation_id.clone(),
+                        effect_intent_kind: admission.effect_intent_kind.clone(),
+                        effect_intent_issuer: admission.effect_intent_issuer.clone(),
+                        effect_intent_id: admission.effect_intent_id.clone(),
+                        definition_id: admission.definition_id.clone(),
+                        definition_hash: admission.definition_hash.clone(),
+                        canonical_bytes: admission.canonical_bytes.clone(),
+                    }),
                 )))
             },
         );

@@ -629,9 +629,21 @@ fn readback(plan: &Plan, cut: &Cut) -> bool {
                 && reference(proof)
                 && if cut.kind == "M70-ScopedReadback" {
                     matches!(proof.kind.as_str(), "E017" | "E191" | "E194")
-                        || matches!(&cut.peer,Some(Peer::WorkflowBound(key,scope,method,run,gate,receipt,_,_))
+                        || matches!(&cut.peer,Some(Peer::WorkflowAssured(key,scope,method,run,gate,receipt,invocation,definition_hash,definition_id,admission))
                         if proof.kind=="workflow"&&receipt==proof&&key==&plan.key&&scope.as_ref()==&plan.scope
-                        &&plan.methods.iter().any(|m|m.method==*method)&&coordinate(run)&&gate==id)
+                        &&plan.methods.iter().any(|m|m.method==*method)&&coordinate(run)&&gate==id
+                        && !invocation.is_empty() && !definition_hash.is_empty()
+                        && admission.issuer=="ix-flow" && admission.event_kind=="E284"
+                        && !admission.id.is_empty() && !admission.kind.is_empty()
+                        && !admission.schema_version.is_empty() && !admission.hash.is_empty()
+                        && !admission.canonical_bytes.is_empty()
+                        && admission.subject_id==run.subject.issued_id
+                        && admission.correlation_id==*invocation
+                        && admission.definition_id==*definition_id
+                        && admission.definition_hash==*definition_hash
+                        && admission.effect_intent_kind==method.subject.kind
+                        && admission.effect_intent_issuer==method.subject.issuer
+                        && admission.effect_intent_id==method.subject.issued_id)
                 } else {
                     id == &cut.original && proof.kind == cut.kind
                 }
