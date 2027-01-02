@@ -3474,7 +3474,7 @@ dependencies = [
 [[package]]
 name = "ix-runtime"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/ix-runtime?rev=8fce7fb0071c798b60347404b46a9ef0951b491e#8fce7fb0071c798b60347404b46a9ef0951b491e"
+source = "git+https://github.com/agent-ix/ix-runtime?rev=2144157af5f70badb90735687f390374743e34bb#2144157af5f70badb90735687f390374743e34bb"
 dependencies = [
  "bytes",
  "chrono",
