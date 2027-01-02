@@ -8,8 +8,10 @@ use std::time::Instant;
 use ix_factory_contracts::{
     codec,
     error::{ContractError, ErrorCode},
-    permission::{OriginalGroupPermissionDisposition, ReadOriginalGroupPermissionDisposition},
-    permission::PendSourcePermissionDomain,
+    permission::{
+        OriginalGroupPermissionDisposition, PendSourcePermissionDomain,
+        ReadOriginalGroupPermissionDisposition,
+    },
 };
 use ix_runtime::identity::{
     Actor, Authority, Store,
@@ -19,6 +21,14 @@ use ix_trace_rs::implements;
 
 /// Authenticated Runtime custody call used by the M70 writer.
 pub trait RuntimePermissionCustody {
+    /// Read an exact pending operation without changing its custody.
+    /// `Ok(None)` is only Runtime's explicit NoRecord result.
+    fn lookup_original_group(
+        &self,
+        request: &PendSourcePermissionDomain,
+        deadline: Instant,
+    ) -> Result<Option<OriginalGroupPermissionDisposition>, ContractError>;
+
     /// Read the exact original under Runtime's current native authority boundary.
     fn read_original_group(
         &self,
@@ -62,38 +72,28 @@ impl<'a, S: Store> RuntimePermissionCaller<'a, S> {
 
 impl<S: Store> RuntimePermissionCustody for RuntimePermissionCaller<'_, S> {
     #[implements("FR-312-AC-6")]
+    fn lookup_original_group(
+        &self,
+        request: &PendSourcePermissionDomain,
+        deadline: Instant,
+    ) -> Result<Option<OriginalGroupPermissionDisposition>, ContractError> {
+        let read = ReadOriginalGroupPermissionDisposition {
+            operation: request.operation.clone(),
+            domain: request.domain.clone(),
+        };
+        self.handle_group(&read, deadline)
+    }
+
+    #[implements("FR-312-AC-6")]
     fn read_original_group(
         &self,
         request: &ReadOriginalGroupPermissionDisposition,
         deadline: Instant,
     ) -> Result<OriginalGroupPermissionDisposition, ContractError> {
-        if Instant::now() >= deadline {
-            return Err(ContractError::new(
-                ErrorCode::Unavailable,
-                "Runtime source permission deadline expired",
-            ));
-        }
-        let mut original = None;
-        self.owner.handle(
-            self.authority,
-            self.actor,
-            SourcePermissionOwnerRequest::Group(request.clone()),
-            || (self.refresh_actor)(),
-            |bytes, owner_deadline| {
-                if Instant::now() >= deadline.min(owner_deadline) {
-                    return Err(ContractError::new(
-                        ErrorCode::Unavailable,
-                        "Runtime source permission deadline expired",
-                    ));
-                }
-                original = Some(codec::decode(bytes)?);
-                Ok(())
-            },
-        )?;
-        original.ok_or_else(|| {
+        self.handle_group(request, deadline)?.ok_or_else(|| {
             ContractError::new(
-                ErrorCode::Unavailable,
-                "Runtime source permission owner returned no original",
+                ErrorCode::NoRecord,
+                "Runtime source permission original is absent",
             )
         })
     }
@@ -136,6 +136,48 @@ impl<S: Store> RuntimePermissionCustody for RuntimePermissionCaller<'_, S> {
     }
 }
 
-#[cfg(all(test, unix))]
+impl<S: Store> RuntimePermissionCaller<'_, S> {
+    fn handle_group(
+        &self,
+        request: &ReadOriginalGroupPermissionDisposition,
+        deadline: Instant,
+    ) -> Result<Option<OriginalGroupPermissionDisposition>, ContractError> {
+        if Instant::now() >= deadline {
+            return Err(ContractError::new(
+                ErrorCode::Unavailable,
+                "Runtime source permission deadline expired",
+            ));
+        }
+        let mut original = None;
+        let result = self.owner.handle(
+            self.authority,
+            self.actor,
+            SourcePermissionOwnerRequest::Group(request.clone()),
+            || (self.refresh_actor)(),
+            |bytes, owner_deadline| {
+                if Instant::now() >= deadline.min(owner_deadline) {
+                    return Err(ContractError::new(
+                        ErrorCode::Unavailable,
+                        "Runtime source permission deadline expired",
+                    ));
+                }
+                original = Some(codec::decode(bytes)?);
+                Ok(())
+            },
+        );
+        match result {
+            Ok(()) => original.map(Some).ok_or_else(|| {
+                ContractError::new(
+                    ErrorCode::Unavailable,
+                    "Runtime source permission owner returned no original",
+                )
+            }),
+            Err(error) if error.code == ErrorCode::NoRecord => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
 #[path = "runtime_permission/tests.rs"]
 mod tests;

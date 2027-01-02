@@ -275,6 +275,14 @@ impl Sources for WorkflowSources<'_> {
         self.inner.permission_pend_and_read(request, deadline)
     }
 
+    fn permission_lookup_original(
+        &self,
+        request: &PendSourcePermissionDomain,
+        deadline: Instant,
+    ) -> Option<Result<Option<OriginalGroupPermissionDisposition>, ContractError>> {
+        self.inner.permission_lookup_original(request, deadline)
+    }
+
     #[cfg(unix)]
     fn open(
         &self,

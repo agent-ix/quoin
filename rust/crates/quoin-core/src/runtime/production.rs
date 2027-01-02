@@ -16,9 +16,10 @@ use crate::error::{CoreError, CoreErrorCode};
 use crate::protocol::Response;
 
 use super::RuntimeSettings;
+#[cfg(target_os = "linux")]
+use super::assurance_depth::RuntimePermissionCustody;
 use super::assurance_depth::{
-    EnrolledPermissionSources, RuntimePermissionCustody, WorkflowSources,
-    Writer as AssessmentWriter,
+    EnrolledPermissionSources, WorkflowSources, Writer as AssessmentWriter,
 };
 use super::design_approval::{self, owners::OwnerSource};
 
@@ -40,6 +41,7 @@ pub struct AssessmentEnrollment<'a> {
     /// Quoin's protected original and local owner readers.
     pub quoin_sources: &'a dyn super::assurance_depth::Sources,
     /// Authenticated Runtime owner for protected source-permission originals.
+    #[cfg(target_os = "linux")]
     pub runtime_permission: Option<&'a dyn RuntimePermissionCustody>,
     /// M02 enrollment path for original specification events.
     pub design_enrollment: Option<&'a Path>,
@@ -87,6 +89,7 @@ pub fn dispatch_with_owner_callbacks(
         Some(domain) => EnrolledPermissionSources::new(enrollment.quoin_sources, domain),
         None => EnrolledPermissionSources::refusing(enrollment.quoin_sources),
     };
+    #[cfg(target_os = "linux")]
     let enrolled = match enrollment.runtime_permission {
         Some(owner) => enrolled.with_runtime_permission(owner),
         None => enrolled,
@@ -245,6 +248,7 @@ mod tests {
             program: coordinate("program", "Board", "p1"),
             authority: coordinate("authority", crate::ops::design_approval::model::QUOIN, "r1"),
             quoin_sources: &sources,
+            #[cfg(target_os = "linux")]
             runtime_permission: None,
             design_enrollment: None,
             timeout: std::time::Duration::from_secs(1),
@@ -285,6 +289,7 @@ mod tests {
             program: coordinate("program", "Board", "p1"),
             authority: coordinate("authority", crate::ops::design_approval::model::QUOIN, "r1"),
             quoin_sources: &sources,
+            #[cfg(target_os = "linux")]
             runtime_permission: None,
             design_enrollment: None,
             timeout: std::time::Duration::from_secs(1),

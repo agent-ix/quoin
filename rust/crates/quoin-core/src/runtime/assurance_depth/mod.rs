@@ -41,11 +41,13 @@ mod enrolled_source;
 mod joins;
 #[cfg(unix)]
 mod permission;
+#[cfg(target_os = "linux")]
 mod runtime_permission;
 mod store;
 mod workflow_source;
 
 pub use enrolled_source::EnrolledPermissionSources;
+#[cfg(target_os = "linux")]
 pub use runtime_permission::{RuntimePermissionCaller, RuntimePermissionCustody};
 pub use workflow_source::WorkflowSources;
 
@@ -188,8 +190,26 @@ pub trait Sources {
         &self,
         _: &PendSourcePermissionDomain,
         _: Instant,
-    ) -> Option<Result<OriginalGroupPermissionDisposition, ix_factory_contracts::error::ContractError>>
-    {
+    ) -> Option<
+        Result<OriginalGroupPermissionDisposition, ix_factory_contracts::error::ContractError>,
+    > {
+        None
+    }
+
+    /// Look up a pending request in Runtime custody without changing it.
+    /// `Some(Ok(None))` is Runtime's authoritative NoRecord; transport and
+    /// authority failures remain errors and cannot authorize a new pend.
+    #[implements("FR-312-AC-6")]
+    fn permission_lookup_original(
+        &self,
+        _: &PendSourcePermissionDomain,
+        _: Instant,
+    ) -> Option<
+        Result<
+            Option<OriginalGroupPermissionDisposition>,
+            ix_factory_contracts::error::ContractError,
+        >,
+    > {
         None
     }
 
@@ -703,31 +723,40 @@ impl Writer<'_> {
             return Err(failure("M31/enrollment-changed"));
         }
         let deadline = self.deadline()?;
-        let lookup = if let Some(original) =
-            self.sources.permission_pend_and_read(request, deadline)
-        {
-            let original = original.map_err(|_| failure("M31/original-unconfirmed"))?;
-            permission::check_original(
-                |read, until| self.sources.permission_custody(read, until),
-                deadline,
-                &request.domain,
-                request,
-                &intent.canonical,
-                &original,
-            )
-            .map_err(|_| failure("M31/original-unconfirmed"))?;
-            Lookup::Found(Box::new(original))
-        } else {
-            permission::read_original(
-                |domain, until| self.sources.open(domain, until),
-                |read, until| self.sources.permission_custody(read, until),
-                deadline,
-                &request.domain,
-                request,
-                &intent.canonical,
-            )
-            .map_err(|_| failure("M31/original-unconfirmed"))?
-        };
+        let lookup =
+            if let Some(result) = self.sources.permission_lookup_original(request, deadline) {
+                match result.map_err(|_| failure("M31/original-unconfirmed"))? {
+                    Some(original) => {
+                        permission::check_original(
+                            |read, until| self.sources.permission_custody(read, until),
+                            deadline,
+                            &request.domain,
+                            request,
+                            &intent.canonical,
+                            &original,
+                        )
+                        .map_err(|_| failure("M31/original-unconfirmed"))?;
+                        Lookup::Found(Box::new(original))
+                    }
+                    None => permission::authoritative_absence(
+                        &request.domain,
+                        request,
+                        &intent.canonical,
+                        deadline,
+                    )
+                    .map_err(|_| failure("M31/original-unconfirmed"))?,
+                }
+            } else {
+                permission::read_original(
+                    |domain, until| self.sources.open(domain, until),
+                    |read, until| self.sources.permission_custody(read, until),
+                    deadline,
+                    &request.domain,
+                    request,
+                    &intent.canonical,
+                )
+                .map_err(|_| failure("M31/original-unconfirmed"))?
+            };
         // Only now compare the renewed owner facts. A recovered denial belongs
         // to Runtime even if the requested local change has ceased to apply.
         let planned = match prepare(state, query, cut) {
@@ -764,12 +793,28 @@ impl Writer<'_> {
         };
         let receipt = match lookup {
             Lookup::Found(r) => *r,
-            Lookup::Absent(absent) => permission::pend_absent(
-                absent,
-                |domain, until| self.sources.open(domain, until),
-                |read, until| self.sources.permission_custody(read, until),
-            )
-            .map_err(|_| failure("M31/original-unconfirmed"))?,
+            Lookup::Absent(absent) => {
+                if let Some(result) = self.sources.permission_pend_and_read(request, deadline) {
+                    let original = result.map_err(|_| failure("M31/original-unconfirmed"))?;
+                    permission::check_original(
+                        |read, until| self.sources.permission_custody(read, until),
+                        deadline,
+                        &request.domain,
+                        request,
+                        &intent.canonical,
+                        &original,
+                    )
+                    .map_err(|_| failure("M31/original-unconfirmed"))?;
+                    original
+                } else {
+                    permission::pend_absent(
+                        absent,
+                        |domain, until| self.sources.open(domain, until),
+                        |read, until| self.sources.permission_custody(read, until),
+                    )
+                    .map_err(|_| failure("M31/original-unconfirmed"))?
+                }
+            }
         };
         if enrolled().as_ref() != Some(&request.domain) {
             return Err(failure("M31/enrollment-changed"));

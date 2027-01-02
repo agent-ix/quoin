@@ -71,6 +71,7 @@ impl Joined<'_> {
             program: self.writer.program.clone(),
             authority: self.writer.authority.clone(),
             quoin_sources: self.writer.sources,
+            #[cfg(target_os = "linux")]
             runtime_permission: None,
             design_enrollment: self.writer.design_enrollment,
             timeout: self.writer.timeout,

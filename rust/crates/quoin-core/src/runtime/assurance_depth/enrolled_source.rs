@@ -17,6 +17,7 @@ use ix_factory_contracts::{
 use ix_trace_rs::implements;
 use std::time::Instant;
 
+#[cfg(target_os = "linux")]
 use super::RuntimePermissionCustody;
 
 /// Deployment wrapper for the Runtime M31 private source-permission service.
@@ -28,6 +29,7 @@ use super::RuntimePermissionCustody;
 pub struct EnrolledPermissionSources<'a> {
     inner: &'a dyn Sources,
     enrolled: Option<SourcePermissionDomain>,
+    #[cfg(target_os = "linux")]
     runtime_permission: Option<&'a dyn RuntimePermissionCustody>,
 }
 
@@ -38,6 +40,7 @@ impl<'a> EnrolledPermissionSources<'a> {
         Self {
             inner,
             enrolled: Some(enrolled),
+            #[cfg(target_os = "linux")]
             runtime_permission: None,
         }
     }
@@ -50,12 +53,14 @@ impl<'a> EnrolledPermissionSources<'a> {
         Self {
             inner,
             enrolled: None,
+            #[cfg(target_os = "linux")]
             runtime_permission: None,
         }
     }
 
     /// Use Runtime's authenticated in-process owner for original custody.
     #[must_use]
+    #[cfg(target_os = "linux")]
     pub const fn with_runtime_permission(
         mut self,
         runtime_permission: &'a dyn RuntimePermissionCustody,
@@ -149,9 +154,18 @@ impl Sources for EnrolledPermissionSources<'_> {
         if request.domain != *enrolled {
             return Err(Self::pin_error());
         }
-        match self.runtime_permission {
-            Some(runtime_permission) => runtime_permission.read_original_group(request, deadline),
-            None => self.inner.permission_custody(request, deadline),
+        #[cfg(target_os = "linux")]
+        {
+            match self.runtime_permission {
+                Some(runtime_permission) => {
+                    runtime_permission.read_original_group(request, deadline)
+                }
+                None => self.inner.permission_custody(request, deadline),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            self.inner.permission_custody(request, deadline)
         }
     }
 
@@ -166,8 +180,40 @@ impl Sources for EnrolledPermissionSources<'_> {
         if request.domain != *enrolled {
             return Some(Err(Self::pin_error()));
         }
-        self.runtime_permission
-            .map(|owner| owner.pend_and_read_original(request, deadline))
+        #[cfg(target_os = "linux")]
+        {
+            self.runtime_permission
+                .map(|owner| owner.pend_and_read_original(request, deadline))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (request, deadline);
+            None
+        }
+    }
+
+    #[implements("FR-312-AC-6")]
+    fn permission_lookup_original(
+        &self,
+        request: &PendSourcePermissionDomain,
+        deadline: Instant,
+    ) -> Option<Result<Option<OriginalGroupPermissionDisposition>, ContractError>> {
+        #[cfg(target_os = "linux")]
+        {
+            let Some(enrolled) = &self.enrolled else {
+                return Some(Err(Self::enrollment_error()));
+            };
+            if request.domain != *enrolled {
+                return Some(Err(Self::pin_error()));
+            }
+            self.runtime_permission
+                .map(|owner| owner.lookup_original_group(request, deadline))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (request, deadline);
+            None
+        }
     }
 
     #[cfg(unix)]

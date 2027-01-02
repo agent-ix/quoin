@@ -21,7 +21,6 @@ workspace = true
 [dependencies]
 ix-trace-rs = { workspace = true }
 ix-flow = { workspace = true }
-ix-runtime = { workspace = true }
 ix-factory-contracts = { workspace = true }
 quire-canonical = { workspace = true }
 ix-cli-kit = { workspace = true }
@@ -130,6 +129,10 @@ schema = [
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true }
 signal-hook = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ix-runtime = { workspace = true }
+native-tls = { workspace = true }
 
 [dev-dependencies]
 quoin-jsonschema = { workspace = true }
