@@ -36,10 +36,10 @@ struct PostgresEndpoint {
 }
 
 impl PostgresEndpoint {
-    fn from_environment() -> Option<Self> {
-        env::var("IX_RUNTIME_TEST_POSTGRES_URL")
-            .ok()
-            .map(|url| Self { url })
+    fn from_environment() -> Self {
+        let url = env::var("IX_RUNTIME_TEST_POSTGRES_URL")
+            .expect("IX_RUNTIME_TEST_POSTGRES_URL must name a disposable PostgreSQL database");
+        Self { url }
     }
 }
 
@@ -271,12 +271,10 @@ fn source_owner(
 }
 
 #[test]
+#[ignore = "requires IX_RUNTIME_TEST_POSTGRES_URL naming a disposable PostgreSQL database"]
 #[trace("FR-312-AC-6")]
 fn m70_writer_refuses_unconfirmed_runtime_original() {
-    let Some(postgres) = PostgresEndpoint::from_environment() else {
-        eprintln!("skipping Runtime original refusal witness: IX_RUNTIME_TEST_POSTGRES_URL is unset");
-        return;
-    };
+    let postgres = PostgresEndpoint::from_environment();
     let (authority, actor) = runtime_actor(&postgres);
     let mut cut = crate::runtime::assurance_depth::tests::candidate();
     cut.policy.as_mut().unwrap().duration = Some((60, cut.clock.clone()));
