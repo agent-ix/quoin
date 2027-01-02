@@ -272,7 +272,7 @@ fn source_owner(
 
 #[test]
 #[trace("FR-312-AC-6")]
-fn m70_writer_consumes_runtime_original_and_recovers_lost_reply() {
+fn m70_writer_refuses_unconfirmed_runtime_original() {
     let postgres = PostgresEndpoint::start();
     let (authority, actor) = runtime_actor(&postgres);
     let mut cut = crate::runtime::assurance_depth::tests::candidate();
@@ -303,14 +303,7 @@ fn m70_writer_consumes_runtime_original_and_recovers_lost_reply() {
         .domain(&cut.scope.subject, Some(&prior))
         .expect("Runtime-enrolled M70 prior-plan domain");
     let owner = source_owner(&domain);
-    let lose_refresh = std::cell::Cell::new(true);
-    let refresh = || {
-        if lose_refresh.replace(false) {
-            Err(ContractError::new(ErrorCode::Unavailable, "lab lost reply"))
-        } else {
-            Ok(actor.clone())
-        }
-    };
+    let refresh = || Ok(actor.clone());
     let caller = RuntimePermissionCaller::new(&owner, &authority, &actor, &refresh);
     let flow_home = tempfile::tempdir().expect("temporary Flow Runner root");
     let flow = ix_flow::runner::Runner::new(flow_home.path().to_owned(), std::path::Path::new("."));
@@ -343,17 +336,18 @@ fn m70_writer_consumes_runtime_original_and_recovers_lost_reply() {
         .map(|response| response.payload)
     };
 
+    let before = lab.state_json();
     let submit_error = dispatch("assurance_depth.submit")
-        .expect_err("first submit should lose its Runtime original acknowledgement");
+        .expect_err("dispatch must refuse while Runtime cannot confirm the original");
+    assert_eq!(submit_error.message.as_ref(), "M31/original-unconfirmed");
     let pending = lab.state_json();
-    assert_eq!(
-        pending["intents"].as_array().unwrap().len(),
-        1,
-        "initial dispatch error: {submit_error:?}"
-    );
+    assert_eq!(pending["intents"].as_array().unwrap().len(), 1);
+    assert_eq!(pending["history"], before["history"]);
+    assert_eq!(pending["plans"], before["plans"]);
+    assert_eq!(pending["history"].as_array().unwrap().len(), 3);
     let request: ix_factory_contracts::permission::PendSourcePermissionDomain =
         serde_json::from_value(pending["intents"][0]["request"].clone()).unwrap();
-    let runtime_original = caller
+    let read_error = caller
         .read_original_group(
             &ix_factory_contracts::permission::ReadOriginalGroupPermissionDisposition {
                 operation: request.operation.clone(),
@@ -361,41 +355,6 @@ fn m70_writer_consumes_runtime_original_and_recovers_lost_reply() {
             },
             Instant::now() + Duration::from_secs(5),
         )
-        .unwrap_or_else(|error| {
-            panic!("Runtime original read failed after submit error {submit_error:?}: {error:?}")
-        });
-    assert_eq!(runtime_original.operation, request.operation);
-    assert_eq!(runtime_original.domain, request.domain);
-    let staged_canonical: Vec<u8> =
-        serde_json::from_value(pending["intents"][0]["canonical"].clone()).unwrap();
-    assert_eq!(runtime_original.request_bytes, staged_canonical);
-
-    let replay = dispatch("assurance_depth.reconcile")
-        .expect("same Runtime original replays after lost reply");
-    assert_eq!(replay["result"]["transition"]["phase"], "RetirePending");
-    let accepted = lab.state_json();
-    let original = accepted["history"].as_array().unwrap().last().unwrap();
-    assert_eq!(
-        original["permission"]["request_bytes"],
-        serde_json::to_value(&runtime_original.request_bytes).unwrap()
-    );
-    assert_eq!(
-        original["permission"]["request_bytes"],
-        pending["intents"][0]["canonical"]
-    );
-    assert_eq!(
-        original["permission"]["operation"],
-        serde_json::to_value(&runtime_original.operation).unwrap()
-    );
-    assert!(accepted["intents"].as_array().unwrap().is_empty());
-
-    let mut changed = request;
-    changed.reason.push_str("-changed");
-    assert_eq!(
-        caller
-            .pend_and_read_original(&changed, Instant::now() + Duration::from_secs(5))
-            .expect_err("Runtime must refuse changed bytes for the original operation")
-            .code,
-        ErrorCode::ConflictingOriginals
-    );
+        .expect_err("Runtime readback must remain unavailable without the confirmed original");
+    assert_eq!(read_error.code, ErrorCode::Unavailable);
 }

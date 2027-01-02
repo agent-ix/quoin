@@ -821,14 +821,6 @@ impl Writer<'_> {
             Lookup::Found(r) => *r,
             Lookup::Absent(absent) => {
                 if let Some(result) = self.sources.permission_pend_and_read(request, deadline) {
-                    // Test diagnostics retain the owner refusal that the production boundary
-                    // intentionally normalizes to the stable M31 refusal.
-                    #[cfg(test)]
-                    let original = result.map_err(|error| {
-                        failure("M31/original-unconfirmed")
-                            .with_context("runtime_permission_error", error.message.to_string())
-                    })?;
-                    #[cfg(not(test))]
                     let original = result.map_err(|_| failure("M31/original-unconfirmed"))?;
                     permission::check_original(
                         |read, until| self.sources.permission_custody(read, until),
