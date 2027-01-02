@@ -132,7 +132,6 @@ signal-hook = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ix-runtime = { workspace = true }
-native-tls = { workspace = true }
 
 [dev-dependencies]
 quoin-jsonschema = { workspace = true }
