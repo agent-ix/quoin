@@ -63,16 +63,26 @@ impl Joined<'_> {
         let flow =
             ix_flow::runner::Runner::new(self.fixture.root.path().to_owned(), Path::new("."));
         let domain = self.lab.domain(&self.cut.scope.subject, None);
+        let enrollment = crate::runtime::production::AssessmentEnrollment {
+            uid: self.writer.uid,
+            store: self.writer.store,
+            model: self.writer.model,
+            common: self.writer.common,
+            program: self.writer.program.clone(),
+            authority: self.writer.authority.clone(),
+            quoin_sources: self.writer.sources,
+            design_enrollment: self.writer.design_enrollment,
+            timeout: self.writer.timeout,
+        };
         crate::runtime::production::dispatch_with_owner_callbacks(
             op,
             request,
             &RuntimeSettings::default(),
             &self.fixture.enrollment,
-            self.fixture.uid,
             Some(self),
             Some(&flow),
             domain,
-            self.writer,
+            &enrollment,
         )
         .unwrap()
         .payload
