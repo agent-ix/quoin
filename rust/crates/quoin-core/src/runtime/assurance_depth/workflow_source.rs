@@ -189,7 +189,6 @@ impl Sources for WorkflowSources<'_> {
                         .strip_prefix(&format!("{reply_run}/"))
                         .and_then(|generation| generation.parse::<u64>().ok())
                         .is_some_and(|generation| generation > 0)
-                    || assurance_event.subject_revision > revision
                     || admission.event_kind != "E284"
                     || admission.issuer != "ix-flow"
                     || admission.subject_id != reply_run

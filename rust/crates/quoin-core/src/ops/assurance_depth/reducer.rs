@@ -625,10 +625,7 @@ fn retirement(plan: &mut Plan, cut: &Cut) -> Result<Rule, Rejection> {
 fn readback(plan: &Plan, cut: &Cut) -> bool {
     match &cut.observation {
         Some(Observation::Source(id, proof)) => {
-            (event_identity(id)
-                || (proof.kind == "workflow"
-                    && id.issuer == "ix-flow"
-                    && id.event_id.strip_prefix("evt_").is_some_and(uuid)))
+            source_event_identity(id, proof)
                 && reference(proof)
                 && if cut.kind == "M70-ScopedReadback" {
                     matches!(proof.kind.as_str(), "E017" | "E191" | "E194")
@@ -676,6 +673,44 @@ fn readback(plan: &Plan, cut: &Cut) -> bool {
                 && matches!(&cut.peer,Some(Peer::Scheduled(e248,registration)) if e248==watch&&registration==watch)
         }
         _ => false,
+    }
+}
+
+fn source_event_identity(id: &EventId, proof: &Reference) -> bool {
+    if proof.kind == "workflow" {
+        id.issuer == "ix-flow" && id.event_id.strip_prefix("evt_").is_some_and(uuid)
+    } else {
+        event_identity(id)
+    }
+}
+
+#[cfg(test)]
+mod workflow_identity_tests {
+    use super::source_event_identity;
+    use crate::ops::assurance_depth::model::{EventId, Reference};
+
+    #[test]
+    fn tc_m70_flow_event_identity_is_issuer_specific() {
+        let proof = Reference {
+            kind: "workflow".into(),
+            issuer: "ix-flow".into(),
+            issued_id: "evt_0123e456-e89b-12d3-a456-426614174000".into(),
+        };
+        let valid = EventId {
+            issuer: "ix-flow".into(),
+            event_id: "evt_0123e456-e89b-12d3-a456-426614174000".into(),
+        };
+        let bare = EventId {
+            issuer: "ix-flow".into(),
+            event_id: "0123e456-e89b-12d3-a456-426614174000".into(),
+        };
+        let foreign = EventId {
+            issuer: "quoin".into(),
+            event_id: "evt_0123e456-e89b-12d3-a456-426614174000".into(),
+        };
+        assert!(source_event_identity(&valid, &proof));
+        assert!(!source_event_identity(&bare, &proof));
+        assert!(!source_event_identity(&foreign, &proof));
     }
 }
 
