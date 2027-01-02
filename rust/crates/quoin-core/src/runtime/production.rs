@@ -106,6 +106,7 @@ mod tests {
     use crate::ops::design_approval::model::{Coordinate, Reference};
     use crate::runtime::assurance_depth::{Locator, PriorPlan, Sources, Subject};
     use ix_trace_rs::trace;
+    #[cfg(unix)]
     use std::time::Instant;
 
     struct MissingSources;
@@ -125,6 +126,7 @@ mod tests {
             None
         }
 
+        #[cfg(unix)]
         fn open(
             &self,
             _: &SourcePermissionDomain,
